@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小日子記帳</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions":["full-access"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm and exact, a household ledger you trust with real money.
+   IDEA: a medicine-box label: the page is cut into a few flat rectangles, each with one job.
+   PICTURE: the entry form and the month's three totals are the picture; analysis gets true charts.
+   COLOUR and TYPE: white, emerald #00a86b for income, ink black for spending, pale pink for balance; Schibsted Grotesk numbers, Noto Sans TC text.
+   LAYOUT: emerald header band, then form left and ledger right above 900px; stacked below. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#04140d);--ink:light-dark(#121614,#eef5f1);--mute:light-dark(#5b6661,#9db3a8);--line:light-dark(#e3e9e6,#173326);--card:light-dark(#f5f8f6,#0a1f16);--em:#00a86b;--emk:light-dark(#007a4d,#3fd99a);--pk:light-dark(#ffd6e0,#4a2431);--pkk:light-dark(#a8213f,#ffa3b8);--blk:light-dark(#121614,#e9f2ed);--blkt:light-dark(#ffffff,#06170f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC","Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.n{font-family:"Schibsted Grotesk","Noto Sans TC",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.band{padding:clamp(20px,3.5vw,48px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{margin:0;line-height:1.1;text-wrap:balance}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 16px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--em);outline-offset:2px}
+input,select,textarea{font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 12px;width:100%}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--em);color:#fff;padding-block:18px}
+.top .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+.brand{font:900 24px/1 "Noto Sans TC",sans-serif;letter-spacing:.02em}
+.brand small{display:block;font:500 13px/1.4 "Noto Sans TC";opacity:.85;margin-top:4px}
+.tabs{display:flex;background:rgba(0,0,0,.18);border-radius:12px;padding:4px}
+.tabs a{color:#fff;text-decoration:none;padding:10px 20px;border-radius:9px;font-weight:700;min-height:44px;display:flex;align-items:center}
+.tabs a[aria-current=page]{background:#fff;color:#00704a}
+.mon{display:flex;align-items:center;gap:6px}
+.mon button{background:transparent;color:#fff;border-color:rgba(255,255,255,.45);width:44px;padding:0;font-size:20px}
+.mon b{font:800 20px/1 "Schibsted Grotesk","Noto Sans TC";min-width:8.5em;text-align:center}
+.status{font-size:13px;color:var(--mute);padding:10px max(5vw,16px) 0}
+</style>
+<header class="top band">
+  <div class="wrap">
+    <div class="brand">小日子記帳<small>每一筆，都清清楚楚</small></div>
+    <nav class="tabs" aria-label="頁面"><a href="#ledger" id="tLedger">記帳</a><a href="#analysis" id="tAnalysis">分析</a></nav>
+    <div class="mon"><button id="prevM" aria-label="上個月">‹</button><b id="monLabel" class="n">—</b><button id="nextM" aria-label="下個月">›</button></div>
+  </div>
+</header>
+<div class="status wrap" id="status">載入中…</div>
+<style>
+.sqlbar{margin:12px max(5vw,16px) 0}.sqlbar>div{max-width:1240px;margin:0 auto;background:var(--pk);color:var(--pkk);border-radius:14px;padding:12px 12px 12px 18px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+.sqlbar p{margin:0;font-weight:500}.sqlbar code{font:600 14px "Schibsted Grotesk",monospace;overflow-wrap:anywhere}
+.sqlbar button{background:var(--blk);color:var(--blkt);border:0;font-weight:700}
+.sqlinfo{background:var(--card);border-radius:12px;padding:12px 16px;margin:0 0 12px;font-size:15px}.sqlinfo code{font:600 14px "Schibsted Grotesk",monospace;overflow-wrap:anywhere}
+</style>
+<div class="sqlbar" id="sqlBar" hidden><div><p id="sqlMsg"></p><button id="sqlBtn"></button></div></div>
+
+<style>
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-radius:18px;overflow:hidden}
+.sum>div{padding:20px 22px}
+.sum span{font-size:14px;font-weight:500;opacity:.85}
+.sum strong{display:block;font:800 clamp(24px,3.6vw,40px)/1.1 "Schibsted Grotesk";margin-top:6px}
+.s1{background:var(--blk);color:var(--blkt)}.s2{background:var(--em);color:#fff}.s3{background:var(--pk);color:var(--pkk)}
+.bud{margin-top:14px;display:grid;gap:8px}
+.bud .row{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;align-items:baseline;font-size:14px;color:var(--mute)}
+.meter{height:12px;border-radius:99px;background:var(--card);overflow:hidden;border:1px solid var(--line)}
+.meter i{display:block;height:100%;background:var(--em);border-radius:99px;transition:width .5s}
+.meter i.warn{background:#e8a317}.meter i.over{background:#d6334f}
+.link{background:none;border:0;color:var(--emk);font-weight:700;padding:0 4px;min-height:32px}
+.budEdit{display:flex;gap:8px;align-items:center}.budEdit input{max-width:180px}
+.grid{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:28px;margin-top:28px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.sum{grid-template-columns:1fr}.sum>div{padding:14px 18px;display:flex;justify-content:space-between;align-items:baseline}.sum strong{margin:0}}
+</style>
+<main id="vLedger" class="band"><div class="wrap">
+  <section aria-label="本月總覽">
+    <div class="sum">
+      <div class="s1"><span>本月支出</span><strong class="n" id="sOut">NT$0</strong></div>
+      <div class="s2"><span>本月收入</span><strong class="n" id="sIn">NT$0</strong></div>
+      <div class="s3"><span>結餘</span><strong class="n" id="sNet">NT$0</strong></div>
+    </div>
+    <div class="bud" id="bud"></div>
+  </section>
+
+<style>
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px}
+.form h2{font-size:20px;margin-bottom:14px}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:14px}
+.seg button{border:0;background:transparent;font-weight:700}
+.seg button[aria-pressed=true]{background:var(--blk);color:var(--blkt)}
+.seg button.in[aria-pressed=true]{background:var(--em);color:#fff}
+.amt{position:relative;margin-bottom:14px}
+.amt span{position:absolute;left:14px;top:50%;transform:translateY(-50%);font:600 18px "Schibsted Grotesk";color:var(--mute)}
+.amt input{font:800 32px/1 "Schibsted Grotesk";min-height:64px;padding-left:58px;text-align:right}
+.lbl{font-size:13px;color:var(--mute);margin:0 0 6px;font-weight:500}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.chips button{min-height:40px;padding:0 12px;border-radius:99px;display:flex;align-items:center;gap:6px;font-size:15px}
+.chips button i{width:10px;height:10px;border-radius:50%;flex:none}
+.chips button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);font-weight:700}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px;margin-bottom:14px}
+.go{width:100%;background:var(--blk);color:var(--blkt);border:0;font-weight:700;font-size:17px;min-height:52px}
+.go.in{background:var(--em);color:#fff}
+.err{color:#d6334f;font-size:14px;min-height:1.4em;margin:6px 0 0}
+.cancel{width:100%;margin-top:8px;background:transparent}
+</style>
+  <div class="grid">
+    <form class="card form" id="form" novalidate>
+      <h2 id="fTitle">記一筆</h2>
+      <div class="seg" role="group" aria-label="收支類型"><button type="button" id="bOut" aria-pressed="true">支出</button><button type="button" class="in" id="bIn" aria-pressed="false">收入</button></div>
+      <label class="amt"><span>NT$</span><input id="fAmt" inputmode="decimal" placeholder="0" aria-label="金額" autocomplete="off"></label>
+      <p class="lbl">分類</p>
+      <div class="chips" id="chips"></div>
+      <div class="two">
+        <label><p class="lbl">日期</p><input type="date" id="fDate"></label>
+        <label><p class="lbl">備註</p><input id="fNote" maxlength="60" placeholder="例如：午餐便當"></label>
+      </div>
+      <button class="go" id="fGo" type="submit">記下這筆支出</button>
+      <button class="cancel" id="fCancel" type="button" hidden>取消編輯</button>
+      <p class="err" id="fErr" role="alert"></p>
+    </form>
+
+<style>
+.list h2{font-size:20px}
+.lhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.filters{display:flex;gap:8px;flex:1 1 300px;max-width:440px}.filters select{max-width:120px}
+.day{margin-top:16px}
+.day h3{display:flex;justify-content:space-between;font-size:14px;font-weight:700;color:var(--mute);padding-bottom:6px;border-bottom:2px solid var(--ink)}
+.tx{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.tx i{width:12px;height:12px;border-radius:4px}
+.tx .c{font-weight:700}.tx .c small{display:block;font-weight:400;color:var(--mute);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tx .a{font:700 17px "Schibsted Grotesk";text-align:right}.tx .a.in{color:var(--emk)}
+.acts{display:flex}.acts button{border:0;background:transparent;width:40px;padding:0;color:var(--mute)}
+.acts button:hover{color:var(--ink)}
+.acts svg{width:18px;height:18px;vertical-align:middle}
+.empty{text-align:center;padding:40px 16px;color:var(--mute)}
+.empty b{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
+.empty button{margin-top:14px;background:var(--em);color:#fff;border:0;font-weight:700}
+.tag{font-size:12px;color:var(--pkk);background:var(--pk);border-radius:6px;padding:1px 6px;margin-left:6px;font-weight:500}
+</style>
+    <section class="list" aria-labelledby="lTitle">
+      <div class="lhead"><h2 id="lTitle">本月明細</h2>
+        <div class="filters"><input id="qSearch" type="search" placeholder="搜尋備註或分類" aria-label="搜尋"><select id="qType" aria-label="篩選"><option value="">全部</option><option value="out">支出</option><option value="in">收入</option></select></div>
+      </div>
+      <div id="txList"></div>
+    </section>
+  </div>
+</div></main>
+
+<style>
+.hl h1{font-size:clamp(28px,4.4vw,48px);font-weight:900}
+.hl p{color:var(--mute);margin:10px 0 0;font-size:17px;max-width:70ch}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin-top:24px;border-top:2px solid var(--ink);border-bottom:1px solid var(--line)}
+.kpis div{padding:14px 16px 16px 0}
+.kpis span{font-size:13px;color:var(--mute)}
+.kpis strong{display:block;font:800 clamp(20px,2.4vw,28px)/1.2 "Schibsted Grotesk"}
+.kpis em{font-style:normal;font-size:13px;font-weight:600}
+.up{color:#d6334f}.dn{color:var(--emk)}.flat{color:var(--mute)}
+.agrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;margin-top:28px}
+.agrid .wide{grid-column:1/-1}
+.panel{border:1px solid var(--line);border-radius:18px;padding:20px}
+.panel h2{font-size:18px;margin-bottom:4px}.panel .sub{font-size:14px;color:var(--mute);margin:0 0 12px}
+.catw{display:grid;grid-template-columns:200px minmax(0,1fr);gap:20px;align-items:center}
+.donut{min-height:200px}
+.bars .r{display:grid;grid-template-columns:4.5em minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:6px 0;font-size:15px}
+.bars .t{height:10px;background:var(--card);border-radius:99px;overflow:hidden}.bars .t i{display:block;height:100%;border-radius:99px}
+.bars .v{text-align:right;font-size:14px}.bars .v small{display:block;color:var(--mute);font-size:12px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mute);margin-top:8px}
+.legend i{display:inline-block;width:12px;height:8px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.legend i.dash{height:0;border-top:2px dashed var(--pkk);border-radius:0}
+.top5 li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.top5{list-style:none;margin:0;padding:0}.top5 small{color:var(--mute);display:block;font-size:13px}
+.tools{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+details textarea{min-height:120px;font:14px/1.5 "Schibsted Grotesk",monospace;margin-top:8px}
+summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+@media(max-width:900px){.agrid{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.catw{grid-template-columns:minmax(0,1fr)}.donut{max-width:220px;margin:0 auto;width:100%}}
+</style>
+<main id="vAnalysis" class="band" hidden><div class="wrap">
+  <section class="hl"><h1 id="aTitle">—</h1><p id="aSub"></p></section>
+  <div class="kpis" id="kpis"></div>
+  <div class="agrid">
+    <section class="panel"><h2>支出分類</h2><p class="sub">與上月相比的增減</p>
+      <div class="catw"><div class="fig donut"><svg id="cDonut" role="img" aria-label="支出分類圓環圖"></svg></div><div class="bars" id="catBars"></div></div>
+    </section>
+    <section class="panel"><h2>每日支出</h2><p class="sub" id="dailySub"></p>
+      <div class="fig" style="min-height:240px"><svg id="cDaily" role="img" aria-label="每日支出長條圖"></svg></div>
+      <div class="legend"><span><i style="background:var(--blk)"></i>每日支出</span><span><i class="dash"></i><span id="avgLbl">日均</span></span></div>
+    </section>
+    <section class="panel wide"><h2>近六個月收支</h2><p class="sub" id="trendSub"></p>
+      <div class="fig" style="min-height:260px"><svg id="cTrend" role="img" aria-label="近六個月收入與支出"></svg></div>
+      <div class="legend"><span><i style="background:var(--em)"></i>收入</span><span><i style="background:var(--blk)"></i>支出</span></div>
+    </section>
+    <section class="panel"><h2>星期幾花最多</h2><p class="sub">本月各星期的支出合計</p><div class="bars" id="wkBars"></div></section>
+    <section class="panel"><h2>本月最大筆支出</h2><p class="sub">前五名</p><ol class="top5" id="top5"></ol></section>
+    <section class="panel wide"><h2>資料管理</h2><p class="sub">匯出所有記錄為 CSV（日期,類型,分類,金額,備註），或貼上同格式的資料匯入。</p>
+      <div class="sqlinfo" id="sqlInfo" hidden>SQLite 資料庫：<code id="sqlPathTxt"></code><div class="tools"><button id="btnShow">在檔案總管中顯示</button><button id="btnBak">備份一份 .sqlite</button></div></div>
+      <div class="tools"><button id="btnCopy">複製全部 CSV</button><button id="btnClearSample">清除範例資料</button><button id="btnWipe">清除全部資料</button></div>
+      <details><summary>貼上 CSV 匯入</summary><textarea id="imp" placeholder="2026-12-01,支出,餐飲,120,午餐"></textarea><div class="tools"><button id="btnImp">匯入</button></div></details>
+    </section>
+  </div>
+</div></main>
+
+<style>
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--blk);color:var(--blkt);border-radius:12px;padding:8px 8px 8px 18px;display:flex;gap:12px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:calc(100vw - 32px);z-index:9}
+.toast button{background:transparent;color:inherit;border-color:rgba(127,127,127,.5);font-weight:700}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:10}
+.dlg>div{background:var(--bg);border-radius:18px;padding:24px;max-width:380px;width:100%}
+.dlg p{margin:0 0 18px}.dlg .tools{justify-content:flex-end}
+.dlg .danger{background:#d6334f;color:#fff;border:0;font-weight:700}
+</style>
+<div class="toast" id="toast" hidden><span id="toastMsg"></span><button id="toastBtn" hidden>復原</button></div>
+<div class="dlg" id="dlg" hidden><div role="dialog" aria-modal="true" aria-labelledby="dlgMsg"><p id="dlgMsg"></p><div class="tools"><button id="dlgNo">取消</button><button class="danger" id="dlgYes">確定</button></div></div></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const pad=n=>String(n).padStart(2,'0');
+const fmtD=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const today=()=>fmtD(new Date());
+const mk=s=>s.slice(0,7);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=n=>Math.round(n).toLocaleString('zh-TW');
+const money=n=>(n<0?'−':'')+'NT$'+num(Math.abs(n));
+const short=n=>n>=10000?(Math.round(n/1000)/10)+'萬':num(n);
+const CAT={out:[['餐飲','#00a86b'],['交通','#3a7bd5'],['購物','#ff6f91'],['居家','#e8a317'],['娛樂','#8f7aa8'],['醫療','#e8663d'],['學習','#2bb3c0'],['其他','#8a948f']],in:[['薪資','#00a86b'],['獎金','#e8a317'],['投資','#3a7bd5'],['其他收入','#8a948f']]};
+const color=(t,c)=>((CAT[t]||CAT.out).find(x=>x[0]===c)||[0,'#8a948f'])[1];
+const WK=['日','一','二','三','四','五','六'];
+const shiftM=(k,d)=>{let [y,m]=k.split('-').map(Number);m+=d;while(m<1){m+=12;y--}while(m>12){m-=12;y++}return y+'-'+pad(m)};
+const daysIn=k=>{const [y,m]=k.split('-').map(Number);return new Date(y,m,0).getDate()};
+const mLabel=k=>{const [y,m]=k.split('-');return y+'年'+Number(m)+'月'};
+const sum=(a,t)=>a.filter(x=>x.type===t).reduce((s,x)=>s+x.amt,0);
+const valid=x=>x&&typeof x.amt==='number'&&isFinite(x.amt)&&(x.type==='in'||x.type==='out')&&/^\d{4}-\d\d-\d\d$/.test(x.date)&&typeof x.id==='string';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+const S={months:{},budget:30000,mode:'init',db:null,uid:null};
+let view=mk(today()),tab='ledger',ftype='out',fcat='餐飲',editing=null;
+const mon=k=>S.months[k]||[];
+const all=()=>Object.values(S.months).flat();
+
+/* ---------- storage ---------- */
+const LS='xrz-ledger-v1';
+function loadLocal(){try{const j=JSON.parse(localStorage.getItem(LS)||'null');if(j){S.months={};for(const k in j.months||{})S.months[k]=(j.months[k]||[]).filter(valid);if(typeof j.budget==='number')S.budget=j.budget}}catch(e){}}
+function saveLocal(){try{localStorage.setItem(LS,JSON.stringify({months:S.months,budget:S.budget}))}catch(e){}}
+const q={};
+/* ---------- SQLite (desktop app) ---------- */
+let desk=null,SQLdb=null,saveT=null,wq=Promise.resolve();
+const sqlPath=(()=>{try{return localStorage.getItem('xrz-sqlite-path')}catch(e){return null}})()||'~/Desktop/TEST2/ledger.sqlite';
+const sqlDir=()=>sqlPath.replace(/[\\/][^\\/]+$/,'');
+const SCHEMA="CREATE TABLE IF NOT EXISTS transactions(id TEXT PRIMARY KEY,type TEXT NOT NULL CHECK(type IN('in','out')),category TEXT NOT NULL,amount REAL NOT NULL,date TEXT NOT NULL,note TEXT DEFAULT '',sample INTEGER DEFAULT 0,created_at INTEGER);CREATE INDEX IF NOT EXISTS idx_tx_date ON transactions(date);CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT);";
+const loadScript=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('無法載入 SQLite 引擎'));document.head.appendChild(s)});
+function flush(){return wq=wq.then(async()=>{await desk.fs.mkdir(sqlDir(),{recursive:true}).catch(()=>{});await desk.fs.writeFile(sqlPath,SQLdb.export())}).catch(e=>toast('寫入 SQLite 檔失敗：'+(e.message||e)))}
+function sqlWrite(key){
+  if(key==='settings')SQLdb.run("INSERT OR REPLACE INTO settings(key,value) VALUES('budget',?)",[String(S.budget)]);
+  else{SQLdb.run('BEGIN');SQLdb.run('DELETE FROM transactions WHERE substr(date,1,7)=?',[key]);const ins=SQLdb.prepare('INSERT OR REPLACE INTO transactions(id,type,category,amount,date,note,sample,created_at) VALUES(?,?,?,?,?,?,?,?)');mon(key).forEach(t=>ins.run([t.id,t.type,t.cat,t.amt,t.date,t.note||'',t.sample?1:0,t.ts||0]));ins.free();SQLdb.run('COMMIT')}
+}
+async function cloudSnapshotOnce(){
+  try{const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);const id=db&&user?await user.id():null;if(!db||!id)return null;
+    const snap=await Promise.race([db.collection('data/users/'+id).get(),new Promise(r=>setTimeout(()=>r(null),6000))]);if(!snap)return null;
+    const m={};let b=null;snap.docs.forEach(d=>{const v=d.data()||{};if(d.id==='settings'&&typeof v.budget==='number')b=v.budget;else if(d.id.startsWith('m-')&&Array.isArray(v.items))m[d.id.slice(2)]=v.items.filter(valid)});return{m,b}}catch(e){return null}
+}
+async function openSqlite(){
+  setStatus('正在開啟 SQLite 帳本…');sqlBar(null);
+  try{
+    if(!window.initSqlJs)await loadScript('https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.12.0/sql-asm-memory-growth.js');
+    const SQL=await initSqlJs();const exists=await desk.fs.exists(sqlPath);
+    SQLdb=exists?new SQL.Database(await desk.fs.readFile(sqlPath)):new SQL.Database();SQLdb.run(SCHEMA);
+    const m={},st=SQLdb.prepare('SELECT id,type,category,amount,date,note,sample,created_at FROM transactions');
+    while(st.step()){const r=st.getAsObject(),t={id:String(r.id),type:r.type,cat:String(r.category),amt:Number(r.amount),date:String(r.date),note:String(r.note||''),ts:Number(r.created_at)||0};if(r.sample)t.sample=true;if(valid(t))(m[mk(t.date)]=m[mk(t.date)]||[]).push(t)}
+    st.free();S.months=m;S.mode='sqlite';
+    const b=SQLdb.exec("SELECT value FROM settings WHERE key='budget'");if(b.length)S.budget=Number(b[0].values[0][0])||0;
+    if(!exists){const c=await cloudSnapshotOnce();if(c){S.months=c.m;if(c.b!==null)S.budget=c.b;Object.keys(c.m).forEach(sqlWrite)}sqlWrite('settings');await flush();if(c&&Object.keys(c.m).length)toast('已把雲端帳本搬進 SQLite 檔')}
+    $('#sqlPathTxt').textContent=sqlPath;$('#sqlInfo').hidden=false;
+    setStatus('資料存在你電腦上的 SQLite 檔：'+sqlPath);render();
+  }catch(e){setStatus('無法開啟 SQLite 檔：'+(e.message||e));sqlBar('error')}
+}
+function sqlBar(state){
+  const bar=$('#sqlBar'),btn=$('#sqlBtn');bar.hidden=!state;if(!state)return;
+  const T={ask:['這是桌面版，允許檔案存取後，帳本會存進 SQLite 檔 ','允許並開啟帳本'],denied:['你還沒允許檔案存取，所以無法寫入 SQLite 檔 ','開啟權限設定'],error:['開啟 SQLite 檔時出了問題 ','重試'],install:['想把資料存成電腦上的 SQLite 檔？安裝成桌面 App，會存在 ','安裝成桌面 App'],open:['桌面 App 已安裝，資料會存成 SQLite 檔 ','在桌面 App 開啟'],openManual:['桌面 App 已安裝：請從 Windows 開始選單打開「小日子記帳」，資料會存成 SQLite 檔 ',''],manual:['目前資料存在雲端。要存成 SQLite 檔，請在 Claude 桌面版打開這個頁面，從頁面右上角的選單選「Install as app」（安裝成 App），之後會存在 ','']}[state];
+  $('#sqlMsg').innerHTML=esc(T[0])+'<code>'+esc(sqlPath)+'</code>';btn.textContent=T[1];btn.hidden=!T[1];
+  btn.onclick=async()=>{try{
+    if(state==='ask'){const r=await desk.permissions.request(['full-access']);r['full-access']==='granted'?openSqlite():sqlBar(r['full-access']==='denied'?'denied':'error')}
+    else if(state==='denied'){await desk.permissions.manage();if(await desk.permissions.state('full-access')==='granted')openSqlite()}
+    else if(state==='error')openSqlite();
+    else if(state==='install'){const r=await desk.install.request();if(r==='installed')sqlBar('open')}
+    else if(state==='open')await desk.install.open()
+  }catch(e){toast('無法完成：'+(e.message||e))}};
+}
+function setIcon(){try{const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle='#00a86b';x.beginPath();x.roundRect(8,8,240,240,56);x.fill();x.fillStyle='#ffd6e0';x.fillRect(56,176,144,22);x.fillStyle='#ffffff';x.font='900 118px "Noto Sans TC",sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('記',128,112);desk.app.dock.setIcon(c.toDataURL('image/png')).catch(()=>{})}catch(e){}}
+
+function persist(key){
+  if(S.mode==='sqlite'){try{sqlWrite(key)}catch(e){toast('SQLite 寫入失敗：'+(e.message||e));return}clearTimeout(saveT);saveT=setTimeout(flush,250);return}
+  if(S.mode==='sqlite-wait'){toast('請先按上方按鈕允許檔案存取，否則這筆不會存進 SQLite');return}
+  if(S.mode!=='db'){saveLocal();return}
+  const id=key==='settings'?'settings':'m-'+key;
+  q[id]=(q[id]||Promise.resolve()).then(()=>{
+    const ref=S.db.collection('data/users/'+S.uid).doc(id);
+    if(key==='settings')return ref.set({budget:S.budget});
+    const items=mon(key);return items.length?ref.set({items}):ref.delete();
+  }).catch(e=>toast(e&&e.code==='quota_exceeded'?'儲存空間已滿，請先清除部分資料':'儲存失敗，請稍後再試'));
+}
+const setStatus=t=>{$('#status').textContent=t};
+function local(){S.mode='local';loadLocal();setStatus('資料儲存在這個瀏覽器中');render()}
+async function connect(){
+  if(!window.claude||!window.claude.use){local();return}
+  try{desk=await claude.use('desktop')}catch(e){desk=null}
+  if(desk&&desk.fs){
+    setIcon();let st='prompt';try{st=await desk.permissions.state('full-access')}catch(e){}
+    if(st==='granted'){S.mode='sqlite-wait';openSqlite();return}
+    if(st!=='unavailable'){S.mode='sqlite-wait';setStatus('桌面版：需要檔案權限才能讀寫 SQLite 帳本');sqlBar(st==='denied'?'denied':'ask');render();return}
+  }else{let s=null;try{s=await desk?.install?.state()}catch(e){}
+    sqlBar(s==='available'?'install':s==='installed'?(desk.install.open?'open':'openManual'):'manual')}
+  connectCloud();
+}
+async function connectCloud(){
+  try{
+    const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
+    const id=db&&user?await user.id():null;
+    if(!db||!id){local();return}
+    S.db=db;S.uid=id;S.mode='db';setStatus('正在同步你的帳本…');
+    const timer=setTimeout(()=>setStatus('暫時連不上雲端，顯示的資料可能不是最新'),10000);
+    db.collection('data/users/'+id).onSnapshot(snap=>{
+      const m={};let b=S.budget;
+      snap.docs.forEach(d=>{const v=d.data()||{};if(d.id==='settings'){if(typeof v.budget==='number')b=v.budget}else if(d.id.startsWith('m-')&&Array.isArray(v.items))m[d.id.slice(2)]=v.items.filter(valid)});
+      S.months=m;S.budget=b;
+      if(!snap.metadata.fromCache){clearTimeout(timer);setStatus('已同步到你的帳號，只有你看得到這本帳')}
+      render();
+    },()=>{clearTimeout(timer);setStatus('雲端同步中斷，請重新整理頁面')});
+  }catch(e){local()}
+}
+
+/* ---------- mutations ---------- */
+function upsert(tx,oldKey){
+  const k=mk(tx.date);
+  if(oldKey){S.months[oldKey]=mon(oldKey).filter(x=>x.id!==tx.id);if(oldKey!==k)persist(oldKey)}
+  S.months[k]=[...mon(k).filter(x=>x.id!==tx.id),tx];persist(k);render();
+}
+function removeTx(id){
+  for(const k in S.months){const t=S.months[k].find(x=>x.id===id);if(t){S.months[k]=S.months[k].filter(x=>x.id!==id);persist(k);render();toast('已刪除「'+t.cat+' '+money(t.amt)+'」',()=>upsert(t));return}}
+}
+function replaceAll(fn){const keys=new Set(Object.keys(S.months));const next={};for(const t of fn(all())){(next[mk(t.date)]=next[mk(t.date)]||[]).push(t);keys.add(mk(t.date))}S.months=next;keys.forEach(persist);render()}
+
+/* ---------- sample ---------- */
+function loadSample(){
+  let s=20261205;const r=()=>(s=(s*16807)%2147483647)/2147483647;const rng=(a,b)=>Math.round((a+r()*(b-a))/5)*5;const pick=a=>a[Math.floor(r()*a.length)];
+  const t=today(),out=[];const add=(type,cat,amt,date,note)=>{if(date<=t)out.push({id:uid(),type,cat,amt,date,note,sample:true,ts:Date.now()})};
+  for(let i=5;i>=0;i--){const k=shiftM(mk(t),-i),n=daysIn(k);
+    add('in','薪資',52000,k+'-05','月薪');add('out','居家',12000,k+'-01','房租');add('out','居家',rng(700,1600),k+'-15','電費');add('out','居家',599,k+'-20','網路費');add('in','投資',rng(600,2400),k+'-25','股利');
+    if(k.endsWith('-12')||k.endsWith('-06'))add('in','獎金',rng(8000,15000),k+'-28','績效獎金');
+    for(let d=1;d<=n;d++){const ds=k+'-'+pad(d);const wd=new Date(k.slice(0,4),Number(k.slice(5))-1,d).getDay();
+      add('out','餐飲',rng(90,180),ds,pick(['午餐便當','自助餐','牛肉麵','早午餐']));
+      if(r()<.55)add('out','餐飲',rng(120,(wd===5||wd===6)?650:300),ds,pick(['晚餐','火鍋聚餐','拉麵','熱炒']));
+      if(r()<.5)add('out','餐飲',rng(50,140),ds,pick(['咖啡','手搖飲']));
+      if(wd>0&&wd<6&&r()<.8)add('out','交通',rng(30,70),ds,'捷運');
+      if(r()<.06)add('out','交通',rng(800,1500),ds,pick(['加油','高鐵']));
+      if(r()<.14)add('out','購物',rng(150,1800),ds,pick(['日用品','衣服','網購','超市']));
+      if(r()<(wd===0||wd===6?.3:.06))add('out','娛樂',rng(250,900),ds,pick(['電影','KTV','展覽','桌遊']));
+      if(r()<.03)add('out','醫療',rng(150,600),ds,pick(['診所','藥局']));
+      if(r()<.04)add('out','學習',rng(300,1200),ds,pick(['書','線上課程']));
+    }}
+  replaceAll(a=>[...a.filter(x=>!x.sample),...out]);toast('已填入範例資料，可在「分析」頁清除');
+}
+
+/* ---------- ledger ---------- */
+function renderForm(){
+  $('#bOut').setAttribute('aria-pressed',ftype==='out');$('#bIn').setAttribute('aria-pressed',ftype==='in');
+  if(!CAT[ftype].some(c=>c[0]===fcat))fcat=CAT[ftype][0][0];
+  $('#chips').innerHTML=CAT[ftype].map(([c,col])=>`<button type="button" data-cat="${c}" aria-pressed="${c===fcat}"><i style="background:${col}"></i>${c}</button>`).join('');
+  const go=$('#fGo');go.className='go'+(ftype==='in'?' in':'');
+  go.textContent=editing?'儲存修改':(ftype==='in'?'記下這筆收入':'記下這筆支出');
+  $('#fTitle').textContent=editing?'編輯這筆':'記一筆';$('#fCancel').hidden=!editing;
+}
+function renderLedger(){
+  const a=mon(view),o=sum(a,'out'),i=sum(a,'in');
+  $('#sOut').textContent=money(o);$('#sIn').textContent=money(i);$('#sNet').textContent=money(i-o);
+  const pct=S.budget>0?o/S.budget*100:0,left=S.budget-o,isNow=view===mk(today());
+  const remainDays=isNow?daysIn(view)-new Date().getDate()+1:0;
+  $('#bud').innerHTML=`<div class="row"><span>每月預算 <b class="n" style="color:var(--ink)">${money(S.budget)}</b> <button class="link" id="budBtn">修改</button></span><span class="n">${left>=0?'還剩 '+money(left):'已超支 '+money(-left)}${isNow&&left>0?'，每天可花 '+money(left/remainDays):''}</span></div><div class="meter" role="meter" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="預算使用率"><i class="${pct>100?'over':pct>85?'warn':''}" style="width:${Math.min(pct,100)}%"></i></div>`;
+  const qs=$('#qSearch').value.trim().toLowerCase(),qt=$('#qType').value;
+  const rows=a.filter(x=>(!qt||x.type===qt)&&(!qs||(x.note||'').toLowerCase().includes(qs)||x.cat.toLowerCase().includes(qs))).sort((x,y)=>y.date.localeCompare(x.date)||(y.ts||0)-(x.ts||0));
+  $('#lTitle').textContent=mLabel(view)+'明細';
+  if(!rows.length){$('#txList').innerHTML=a.length?'<div class="empty"><b>沒有符合的記錄</b>換個關鍵字試試</div>':`<div class="empty"><b>${mLabel(view)}還沒有記錄</b>從左邊記下第一筆吧${all().length?'':'<br><button id="btnSample">先放範例資料看看</button>'}</div>`;return}
+  const groups={};rows.forEach(x=>(groups[x.date]=groups[x.date]||[]).push(x));
+  const ic={e:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',d:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>'};
+  $('#txList').innerHTML=Object.entries(groups).map(([d,xs])=>{const [y,m,dd]=d.split('-').map(Number);const dout=sum(xs,'out');
+    return `<div class="day"><h3><span>${m}月${dd}日 週${WK[new Date(y,m-1,dd).getDay()]}</span><span class="n">${dout?'支出 '+money(dout):''}</span></h3>${xs.map(x=>`<div class="tx"><i style="background:${color(x.type,x.cat)}"></i><div class="c">${esc(x.cat)}${x.sample?'<span class="tag">範例</span>':''}<small>${esc(x.note||'')}</small></div><div class="a n ${x.type}">${x.type==='in'?'+':'−'}${num(x.amt)}</div><div class="acts"><button data-edit="${esc(x.id)}" aria-label="編輯">${ic.e}</button><button data-del="${esc(x.id)}" aria-label="刪除">${ic.d}</button></div></div>`).join('')}</div>`}).join('');
+}
+
+/* ---------- analysis ---------- */
+function delta(cur,prev,goodDown){if(!prev)return'<em class="flat">上月無資料</em>';const p=(cur-prev)/prev*100;if(Math.abs(p)<.5)return'<em class="flat">與上月持平</em>';const up=p>0;return `<em class="${up===goodDown?'up':'dn'}">${up?'▲':'▼'} ${Math.abs(p).toFixed(0)}% vs 上月</em>`}
+function catTotals(a){const m={};a.filter(x=>x.type==='out').forEach(x=>m[x.cat]=(m[x.cat]||0)+x.amt);return m}
+function elapsed(k){const t=today();if(k<mk(t))return daysIn(k);if(k===mk(t))return new Date().getDate();return 0}
+function renderAnalysis(){
+  const a=mon(view),p=mon(shiftM(view,-1)),o=sum(a,'out'),i=sum(a,'in'),po=sum(p,'out'),pi=sum(p,'in');
+  const ct=catTotals(a),pct=catTotals(p),cats=Object.entries(ct).sort((x,y)=>y[1]-x[1]);
+  const el=elapsed(view),avg=el?o/el:0;
+  if(!a.length){$('#aTitle').textContent=mLabel(view)+'還沒有記錄';$('#aSub').textContent='切到「記帳」記下幾筆，這裡就會出現分析。'}
+  else{const ch=po?(o-po)/po*100:null;
+    $('#aTitle').textContent=`${Number(view.slice(5))}月花了 ${money(o)}`+(ch===null?'':Math.abs(ch)<.5?'，和上月差不多':`，比上月${ch>0?'多':'少'} ${Math.abs(ch).toFixed(0)}%`);
+    $('#aSub').textContent=(cats.length?`最大開銷是「${cats[0][0]}」，佔 ${(cats[0][1]/o*100).toFixed(0)}%。`:'')+(i?` 儲蓄率 ${((i-o)/i*100).toFixed(0)}%。`:'')+(S.budget?` 預算用了 ${(o/S.budget*100).toFixed(0)}%。`:'')}
+  $('#kpis').innerHTML=[['支出',money(o),delta(o,po,false)],['收入',money(i),delta(i,pi,true)],['結餘',money(i-o),delta(i-o,pi-po,true)],['儲蓄率',i?((i-o)/i*100).toFixed(0)+'%':'—','<em class="flat">結餘 ÷ 收入</em>'],['日均支出',money(avg),`<em class="flat">已過 ${el} 天</em>`]].map(([l,v,d])=>`<div><span>${l}</span><strong class="n">${v}</strong>${d}</div>`).join('');
+  const max=cats.length?cats[0][1]:1;
+  $('#catBars').innerHTML=cats.length?cats.map(([c,v])=>{const pv=pct[c]||0;const d=pv?((v-pv)/pv*100):null;return `<div class="r"><span>${esc(c)}</span><div class="t"><i style="width:${v/max*100}%;background:${color('out',c)}"></i></div><div class="v n">${money(v)}<small>${(v/o*100).toFixed(0)}%${d===null?' · 新增':` · <span class="${d>0?'up':'dn'}">${d>0?'+':''}${d.toFixed(0)}%</span>`}</small></div></div>`}).join(''):'<p class="sub">沒有支出記錄</p>';
+  $('#avgLbl').textContent='日均 '+money(avg);
+  $('#dailySub').textContent=el?`${el} 天平均每天 ${money(avg)}`:'這個月還沒開始';
+  const wk=[0,0,0,0,0,0,0];a.filter(x=>x.type==='out').forEach(x=>{const [y,m,d]=x.date.split('-').map(Number);wk[new Date(y,m-1,d).getDay()]+=x.amt});
+  const wmax=Math.max(...wk,1),order=[1,2,3,4,5,6,0],wtop=wk.indexOf(Math.max(...wk));
+  $('#wkBars').innerHTML=order.map(d=>`<div class="r"><span>週${WK[d]}</span><div class="t"><i style="width:${wk[d]/wmax*100}%;background:${d===wtop&&o?'var(--pkk)':'var(--blk)'}"></i></div><div class="v n">${money(wk[d])}</div></div>`).join('');
+  const t5=a.filter(x=>x.type==='out').sort((x,y)=>y.amt-x.amt).slice(0,5);
+  $('#top5').innerHTML=t5.length?t5.map(x=>`<li><div>${esc(x.note||x.cat)}<small>${esc(x.cat)} · ${Number(x.date.slice(5,7))}/${Number(x.date.slice(8))}</small></div><b class="n">${money(x.amt)}</b></li>`).join(''):'<li><div class="sub">沒有支出記錄</div></li>';
+  const ms=[5,4,3,2,1,0].map(n=>shiftM(view,-n)),ti=ms.map(k=>sum(mon(k),'in')),to=ms.map(k=>sum(mon(k),'out'));
+  const tn=ti.reduce((s,v,j)=>s+v-to[j],0);$('#trendSub').textContent=`${mLabel(ms[0])} 到 ${mLabel(ms[5])}，累計結餘 ${money(tn)}`;
+  drawAll();
+}
+
+/* ---------- charts ---------- */
+const css=v=>getComputedStyle(document.body).getPropertyValue(v)||'#888';
+function axis(W,H,L,T,B,max,n){let g='';for(let j=0;j<=n;j++){const v=max/n*j,y=H-B-(H-B-T)*j/n;g+=`<line x1="${L}" x2="${W-8}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-8}" y="${y+4}" text-anchor="end" font-size="12" fill="var(--mute)">${short(v)}</text>`}return g}
+function nice(m){if(m<=0)return 100;const p=10**Math.floor(Math.log10(m)),f=m/p;return (f<=1.2?1.2:f<=2?2:f<=2.5?2.5:f<=3?3:f<=4?4:f<=5?5:f<=6?6:f<=8?8:10)*p}
+function drawDaily(){const s=$('#cDaily'),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+  const n=daysIn(view),arr=Array(n).fill(0);mon(view).filter(x=>x.type==='out').forEach(x=>arr[Number(x.date.slice(8))-1]+=x.amt);
+  const el=elapsed(view),avg=el?arr.reduce((a,b)=>a+b,0)/el:0,max=nice(Math.max(...arr,avg)),L=46,T=10,B=24,bw=(W-L-8)/n;
+  let g=axis(W,H,L,T,B,max,W<520?2:4);
+  arr.forEach((v,j)=>{const h=(H-B-T)*v/max;g+=`<rect x="${L+j*bw+bw*.15}" y="${H-B-h}" width="${Math.max(bw*.7,1)}" height="${h}" rx="2" fill="var(--blk)"><title>${j+1}日 ${money(v)}</title></rect>`});
+  const ticks=W<520?[1,10,20,n]:[1,5,10,15,20,25,n];ticks.forEach(d=>g+=`<text x="${L+(d-.5)*bw}" y="${H-6}" text-anchor="middle" font-size="12" fill="var(--mute)">${d}</text>`);
+  if(avg){const y=H-B-(H-B-T)*avg/max;g+=`<line x1="${L}" x2="${W-8}" y1="${y}" y2="${y}" stroke="var(--pkk)" stroke-width="2" stroke-dasharray="6 4"/>`}
+  s.innerHTML=g}
+function drawTrend(){const s=$('#cTrend'),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+  const ms=[5,4,3,2,1,0].map(n=>shiftM(view,-n)),ti=ms.map(k=>sum(mon(k),'in')),to=ms.map(k=>sum(mon(k),'out'));
+  const max=nice(Math.max(...ti,...to)),L=50,T=22,B=26,gw=(W-L-8)/6,bw=Math.min(gw*.3,46);let g=axis(W,H,L,T,B,max,W<520?2:4);
+  ms.forEach((k,j)=>{const cx=L+gw*j+gw/2;[[ti[j],'var(--em)',-1],[to[j],'var(--blk)',0]].forEach(([v,c,o])=>{const h=(H-B-T)*v/max;g+=`<rect x="${cx+o*bw+(o?-2:2)}" y="${H-B-h}" width="${bw}" height="${h}" rx="3" fill="${c}"><title>${mLabel(k)} ${o?'收入':'支出'} ${money(v)}</title></rect>`});
+    const net=ti[j]-to[j];if(W>=520&&(ti[j]||to[j]))g+=`<text x="${cx}" y="${Math.max(T-6,H-B-(H-B-T)*Math.max(ti[j],to[j])/max-8)}" text-anchor="middle" font-size="12" font-weight="700" fill="${net>=0?'var(--emk)':'#d6334f'}">${net>=0?'+':'−'}${short(Math.abs(net))}</text>`;
+    g+=`<text x="${cx}" y="${H-7}" text-anchor="middle" font-size="12" fill="${k===view?'var(--ink)':'var(--mute)'}" font-weight="${k===view?700:400}">${Number(k.slice(5))}月</text>`});
+  s.innerHTML=g}
+function drawDonut(){const s=$('#cDonut'),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+  const ct=Object.entries(catTotals(mon(view))).sort((x,y)=>y[1]-x[1]),tot=ct.reduce((a,x)=>a+x[1],0),R=Math.min(W,H)/2-4,r=R*.62,cx=W/2,cy=H/2;
+  let g='',a0=-Math.PI/2;
+  if(!tot)g=`<circle cx="${cx}" cy="${cy}" r="${(R+r)/2}" fill="none" stroke="var(--line)" stroke-width="${R-r}"/>`;
+  ct.forEach(([c,v])=>{const a1=a0+v/tot*Math.PI*2-(ct.length>1?.012:0),lg=a1-a0>Math.PI?1:0,P=(rad,t)=>`${cx+rad*Math.cos(t)} ${cy+rad*Math.sin(t)}`;
+    g+=ct.length===1?`<circle cx="${cx}" cy="${cy}" r="${(R+r)/2}" fill="none" stroke="${color('out',c)}" stroke-width="${R-r}"/>`:`<path d="M${P(R,a0)} A${R} ${R} 0 ${lg} 1 ${P(R,a1)} L${P(r,a1)} A${r} ${r} 0 ${lg} 0 ${P(r,a0)}Z" fill="${color('out',c)}"><title>${esc(c)} ${money(v)}</title></path>`;a0+=v/tot*Math.PI*2});
+  g+=`<text x="${cx}" y="${cy-4}" text-anchor="middle" font-size="12" fill="var(--mute)">總支出</text><text x="${cx}" y="${cy+16}" text-anchor="middle" font-size="${R>80?18:14}" font-weight="800" fill="var(--ink)" font-family="Schibsted Grotesk">${short(tot)}</text>`;
+  s.innerHTML=g}
+function drawAll(){if(tab==='analysis'){drawDaily();drawTrend();drawDonut()}}
+const ro=new ResizeObserver(()=>drawAll());['#cDaily','#cTrend','#cDonut'].forEach(x=>ro.observe($(x)));
+
+/* ---------- shell ---------- */
+function render(){
+  $('#monLabel').textContent=mLabel(view);
+  $('#tLedger').toggleAttribute('aria-current',tab==='ledger');$('#tAnalysis').toggleAttribute('aria-current',tab==='analysis');
+  if(tab==='ledger')$('#tLedger').setAttribute('aria-current','page');else $('#tAnalysis').setAttribute('aria-current','page');
+  $('#vLedger').hidden=tab!=='ledger';$('#vAnalysis').hidden=tab!=='analysis';
+  renderForm();renderLedger();renderAnalysis();
+}
+let tt;function toast(msg,undo){$('#toastMsg').textContent=msg;const b=$('#toastBtn');b.hidden=!undo;b.onclick=()=>{undo();$('#toast').hidden=true};$('#toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('#toast').hidden=true,undo?6000:3000)}
+function ask(msg,yes){$('#dlgMsg').textContent=msg;$('#dlg').hidden=false;$('#dlgYes').onclick=()=>{$('#dlg').hidden=true;yes()};$('#dlgNo').focus()}
+$('#dlgNo').onclick=()=>$('#dlg').hidden=true;
+function route(){tab=location.hash==='#analysis'?'analysis':'ledger';render()}
+window.addEventListener('hashchange',route);
+$('#prevM').onclick=()=>{view=shiftM(view,-1);render()};$('#nextM').onclick=()=>{view=shiftM(view,1);render()};
+$('#bOut').onclick=()=>{ftype='out';renderForm()};$('#bIn').onclick=()=>{ftype='in';renderForm()};
+$('#chips').onclick=e=>{const b=e.target.closest('[data-cat]');if(b){fcat=b.dataset.cat;renderForm()}};
+function resetForm(){editing=null;$('#fAmt').value='';$('#fNote').value='';$('#fErr').textContent='';renderForm()}
+$('#fCancel').onclick=resetForm;
+$('#form').addEventListener('submit',e=>{e.preventDefault();
+  const amt=Math.round(parseFloat($('#fAmt').value.replace(/[,\s]/g,''))*100)/100,date=$('#fDate').value;
+  if(!(amt>0)){$('#fErr').textContent='請輸入大於 0 的金額';$('#fAmt').focus();return}
+  if(!/^\d{4}-\d\d-\d\d$/.test(date)){$('#fErr').textContent='請選擇日期';return}
+  const old=editing;const tx={id:old?old.id:uid(),type:ftype,cat:fcat,amt,date,note:$('#fNote').value.trim().slice(0,60),ts:old?old.ts:Date.now()};
+  upsert(tx,old?mk(old.date):null);if(mk(date)!==view)view=mk(date);
+  toast(old?'已更新':(ftype==='in'?'已記下收入 ':'已記下支出 ')+money(amt));resetForm();$('#fAmt').focus();
+});
+$('#txList').onclick=e=>{const ed=e.target.closest('[data-edit]'),dl=e.target.closest('[data-del]');
+  if(e.target.closest('#btnSample'))return loadSample();
+  if(dl)return removeTx(dl.dataset.del);
+  if(ed){const t=all().find(x=>x.id===ed.dataset.edit);if(!t)return;editing=t;ftype=t.type;fcat=t.cat;$('#fAmt').value=t.amt;$('#fDate').value=t.date;$('#fNote').value=t.note||'';renderForm();$('#form').scrollIntoView({behavior:'smooth',block:'start'});$('#fAmt').focus()}};
+$('#bud').onclick=e=>{if(e.target.id==='budBtn'){$('#bud').firstElementChild.innerHTML=`<span class="budEdit"><input id="budIn" inputmode="numeric" value="${S.budget}" aria-label="每月預算"><button id="budSave">儲存</button></span>`;$('#budIn').focus()}
+  if(e.target.id==='budSave'){const v=Math.round(Number($('#budIn').value.replace(/[,\s]/g,'')));if(v>=0){S.budget=v;persist('settings')}render()}};
+$('#qSearch').oninput=renderLedger;$('#qType').onchange=renderLedger;
+$('#btnShow').onclick=()=>desk?.shell?.showItemInFolder(sqlPath).catch(e=>toast('無法開啟資料夾：'+e.message));
+$('#btnBak').onclick=async()=>{if(!SQLdb)return;const d=today().replace(/-/g,''),p=sqlDir()+'/ledger-backup-'+d+'.sqlite';try{await flush();await desk.fs.writeFile(p,SQLdb.export());toast('已備份到 ledger-backup-'+d+'.sqlite')}catch(e){toast('備份失敗：'+(e.message||e))}};
+$('#btnCopy').onclick=async()=>{const rows=all().sort((a,b)=>a.date.localeCompare(b.date)).map(x=>[x.date,x.type==='in'?'收入':'支出',x.cat,x.amt,'"'+(x.note||'').replace(/"/g,'""')+'"'].join(','));
+  try{await navigator.clipboard.writeText('日期,類型,分類,金額,備註\n'+rows.join('\n'));toast('已複製 '+rows.length+' 筆，可貼到試算表')}catch(e){$('#imp').value=rows.join('\n');$('#imp').closest('details').open=true;toast('無法存取剪貼簿，已放在下方文字框')}};
+$('#btnClearSample').onclick=()=>{const n=all().filter(x=>x.sample).length;if(!n)return toast('沒有範例資料');ask(`清除 ${n} 筆範例資料？你自己記的不會動到。`,()=>{replaceAll(a=>a.filter(x=>!x.sample));toast('範例資料已清除')})};
+$('#btnWipe').onclick=()=>{const n=all().length;if(!n)return toast('目前沒有資料');ask(`清除全部 ${n} 筆記錄？此動作無法復原，建議先複製 CSV 備份。`,()=>{replaceAll(()=>[]);toast('已清除全部資料')})};
+$('#btnImp').onclick=()=>{const add=[];let bad=0;$('#imp').value.split(/\r?\n/).forEach(l=>{const m=l.match(/^\s*(\d{4}-\d\d-\d\d)\s*,\s*(收入|支出|in|out)\s*,\s*([^,]+?)\s*,\s*([\d.]+)\s*(?:,\s*"?(.*?)"?\s*)?$/);if(!m){if(l.trim()&&!l.startsWith('日期'))bad++;return}
+  const type=/收入|in/.test(m[2])?'in':'out';add.push({id:uid(),type,cat:m[3].slice(0,12),amt:Number(m[4]),date:m[1],note:(m[5]||'').replace(/""/g,'"').slice(0,60),ts:Date.now()})});
+  if(!add.length)return toast('沒有可匯入的資料，請確認格式');replaceAll(a=>[...a,...add.filter(valid)]);$('#imp').value='';toast(`已匯入 ${add.length} 筆`+(bad?`，${bad} 行格式不符已略過`:''))};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#dlg').hidden=true}});
+$('#fDate').value=today();
+route();connect();
+}
+</script>
+</body>
+</html>
